@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: "0 5 * * *"
   workflow_dispatch:
+    inputs:
+      topic:
+        description: "Video ka topic (khali chhor dein to AI khud chunega)"
+        required: false
+        default: ""
 jobs:
   run:
     runs-on: ubuntu-latest
@@ -16,6 +21,7 @@ jobs:
       - run: pip install requests edge-tts google-api-python-client google-auth
       - run: python agent.py
         env:
+          TOPIC: ${{ github.event.inputs.topic }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}

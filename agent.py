@@ -14,6 +14,8 @@ LANG = E("CHANNEL_LANGUAGE") or "Urdu"
 VOICE = E("TTS_VOICE") or "ur-PK-AsadNeural"
 PRIVACY = E("PRIVACY") or "public"
 SCENES = 8
+TOPIC = (E("TOPIC") or "").strip()
+MODELS = ["gemini-flash-latest", "gemini-3.5-flash-lite", "gemini-3.6-flash"]
 W, H = 1280, 720
 API = f"https://api.telegram.org/bot{TG}"
 STYLE = ("FontName=Noto Sans Arabic,FontSize=16,PrimaryColour=&HFFFFFF&,"
@@ -34,29 +36,38 @@ def ts(t):
     return f"{h:02}:{m:02}:{s:06.3f}".replace(".", ",")
 
 def plan(recent):
+    topic_line = (f"The owner asked for this topic, make the video about it: {TOPIC}"
+                  if TOPIC else "Choose a fresh topic yourself.")
     prompt = f"""You run a YouTube channel. Niche: {NICHE}. Narration language: {LANG}.
 Recent videos (do NOT repeat): {recent}
+{topic_line}
 Create ONE new original video with exactly {SCENES} scenes (60-120 seconds of narration total).
 Return ONLY valid JSON:
 {{"title": "catchy title in {LANG}, max 90 chars",
   "description": "2-3 short paragraphs in {LANG} plus 3 hashtags",
   "tags": ["tag1","tag2","tag3","tag4","tag5"],
-  "scenes": [{{"narration": "2 short sentences in {LANG}", "search_query": "2-3 English words for stock footage"}}]}}
+  "scenes": [{{"narration": "2 short sentences in {LANG}", "search_query": "1-3 English words naming concrete things visible on screen that literally match this narration, e.g. crow bird, old street, night sky", "alt_query": "one simple common English noun like bird, sky, water, city"}}]}}
 Rules: only accurate verifiable facts, no invented stories presented as real, strong hook in scene 1, short call to subscribe in the last scene."""
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent"
     body = {"contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {"responseMimeType": "application/json", "temperature": 0.9}}
     last = None
-    for _ in range(3):
-        try:
-            r = requests.post(url, headers={"x-goog-api-key": GEMINI}, json=body, timeout=120)
-            r.raise_for_status()
-            t = r.json()["candidates"][0]["content"]["parts"][0]["text"]
-            p = json.loads(t.replace("```json", "").replace("```", "").strip())
-            assert p["title"] and p["scenes"]
-            return p
-        except Exception as e:
-            last = e
+    for model in MODELS:
+        for _ in range(2):
+            try:
+                r = requests.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                    headers={"x-goog-api-key": GEMINI}, json=body, timeout=120)
+                if r.status_code == 404:
+                    last = f"{model}: 404 model not found"
+                    break
+                r.raise_for_status()
+                parts = r.json()["candidates"][0]["content"]["parts"]
+                t = "".join(x.get("text", "") for x in parts)
+                p = json.loads(t.replace("```json", "").replace("```", "").strip())
+                assert p["title"] and p["scenes"]
+                return p
+            except Exception as e:
+                last = f"{model}: {str(e)[:200]}"
     raise RuntimeError(f"Gemini fail: {last}")
 
 def tts(text, path):
@@ -64,26 +75,51 @@ def tts(text, path):
         await edge_tts.Communicate(text, VOICE).save(path)
     asyncio.run(go())
 
-def clip(query, out):
-    for q in (query, "nature landscape"):
+def _hits(q):
+    r = requests.get("https://pixabay.com/api/videos/",
+                     params={"key": PIXABAY, "q": q[:100], "per_page": 20, "safesearch": "true"}, timeout=30)
+    r.raise_for_status()
+    return r.json().get("hits", [])
+
+def _save(hit, out):
+    for size in ("medium", "small", "large", "tiny"):
+        url = (hit["videos"].get(size) or {}).get("url")
+        if url:
+            d = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=120)
+            d.raise_for_status()
+            open(out, "wb").write(d.content)
+            return True
+    return False
+
+def clip(sc, out):
+    qs = [q for q in (sc.get("search_query"), sc.get("alt_query")) if q]
+    weak = []
+    for q in qs:
         try:
-            r = requests.get("https://pixabay.com/api/videos/",
-                             params={"key": PIXABAY, "q": q[:100], "per_page": 20, "safesearch": "true"}, timeout=30)
-            r.raise_for_status()
-            hits = r.json().get("hits", [])
-            if not hits:
-                continue
-            v = random.choice(hits)["videos"]
-            for size in ("medium", "small", "large", "tiny"):
-                url = (v.get(size) or {}).get("url")
-                if url:
-                    d = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=120)
-                    d.raise_for_status()
-                    open(out, "wb").write(d.content)
-                    return True
+            hits = _hits(q)
         except Exception:
             continue
-    return False
+        words = [w.lower() for w in q.split() if len(w) > 2]
+        good = [h for h in hits if any(w in h.get("tags", "").lower() for w in words)]
+        if good:
+            try:
+                if _save(random.choice(good[:5]), out):
+                    return True
+            except Exception:
+                pass
+        elif hits and not weak:
+            weak = hits[:5]
+    if weak:
+        try:
+            if _save(random.choice(weak), out):
+                return True
+        except Exception:
+            pass
+    try:
+        hits = _hits("nature landscape")
+        return bool(hits) and _save(random.choice(hits[:5]), out)
+    except Exception:
+        return False
 
 def build(p, work):
     srt, t, n, lst = [], 0.0, 1, []
@@ -93,7 +129,7 @@ def build(p, work):
         speech = dur(a)
         d = speech + 0.4
         c = f"{work}/c{i}.mp4"
-        got = clip(sc.get("search_query") or "nature", c)
+        got = clip(sc, c)
         inp = (["-stream_loop", "-1", "-i", c] if got
                else ["-f", "lavfi", "-i", f"color=c=0x203040:s={W}x{H}:r=30"])
         sh(["ffmpeg", "-y", *inp, "-i", a, "-t", f"{d:.2f}",
