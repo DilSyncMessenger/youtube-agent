@@ -43,13 +43,13 @@ Return ONLY valid JSON:
   "tags": ["tag1","tag2","tag3","tag4","tag5"],
   "scenes": [{{"narration": "2 short sentences in {LANG}", "search_query": "2-3 English words for stock footage"}}]}}
 Rules: only accurate verifiable facts, no invented stories presented as real, strong hook in scene 1, short call to subscribe in the last scene."""
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={GEMINI}"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent"
     body = {"contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {"responseMimeType": "application/json", "temperature": 0.9}}
     last = None
     for _ in range(3):
         try:
-            r = requests.post(url, json=body, timeout=120)
+            r = requests.post(url, headers={"x-goog-api-key": GEMINI}, json=body, timeout=120)
             r.raise_for_status()
             t = r.json()["candidates"][0]["content"]["parts"][0]["text"]
             p = json.loads(t.replace("```json", "").replace("```", "").strip())
