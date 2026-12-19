@@ -38,7 +38,7 @@ def ts(t):
 def plan(recent):
     topic_line = (f"The owner asked for this topic, make the video about it: {TOPIC}"
                   if TOPIC else "Choose a fresh topic yourself.")
-    prompt = f"""You run a YouTube channel. Niche: {NICHE}. Narration language: {LANG}.
+    prompt = f"""You run a YouTube channel. Niche: {NICHE}. Narration language: {LANG}. Write narration ONLY in Urdu script (Arabic letters), never Roman Urdu or English letters.
 Recent videos (do NOT repeat): {recent}
 {topic_line}
 Create ONE new original video with exactly {SCENES} scenes (60-120 seconds of narration total).
