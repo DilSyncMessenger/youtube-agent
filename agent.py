@@ -1,7 +1,7 @@
 import os, json, time, uuid, random, asyncio, subprocess, tempfile, traceback
 import requests, edge_tts
 from google.oauth2.credentials import Credentials
-from googleapiclient.discovery import build
+from googleapiclient.discovery import build as yt_build
 from googleapiclient.http import MediaFileUpload
 
 E = os.getenv
@@ -162,7 +162,7 @@ def yt():
     creds = Credentials(None, refresh_token=E("YT_REFRESH_TOKEN"), client_id=E("YT_CLIENT_ID"),
                         client_secret=E("YT_CLIENT_SECRET"), token_uri="https://oauth2.googleapis.com/token",
                         scopes=["https://www.googleapis.com/auth/youtube"])
-    return build("youtube", "v3", credentials=creds)
+    return yt_build("youtube", "v3", credentials=creds)
 
 def recent_titles(y):
     try:
